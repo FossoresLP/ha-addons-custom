@@ -197,6 +197,8 @@ apply_settings() {
         --data-urlencode "dnsServerLocalEndPoints=0.0.0.0:${DNS_PORT},[::]:${DNS_PORT}"
         --data-urlencode "webServiceLocalAddresses=0.0.0.0,[::]"
         --data-urlencode "webServiceHttpPort=${WEB_PORT}"
+        --data-urlencode "webServiceEnableHttpUnixSocket=true"
+        --data-urlencode "webServiceHttpUnixSocket=/run/technitium/web.sock"
         --data-urlencode "enableBlocking=${ENABLE_BLOCKING}"
         --data-urlencode "ipv6Mode=${IPV6_MODE}"
         --data-urlencode "loggingType=${LOGGING_TYPE}"

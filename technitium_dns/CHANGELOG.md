@@ -1,5 +1,11 @@
 # Changelog
 
+## 15.6.2.3
+
+### Fixed
+- Web interface in Home Assistant showing "refused to connect": Technitium forbids being shown in a frame. For ingress only, the add-on now allows framing by the Home Assistant page; direct access keeps Technitium's headers.
+- Ingress now reaches Technitium over a Unix socket, so it keeps working when Technitium redirects HTTP to HTTPS for direct access
+
 ## 15.6.2.2
 
 ### Fixed
