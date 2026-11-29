@@ -1,5 +1,11 @@
 # Changelog
 
+## 15.6.2.2
+
+### Fixed
+- Web interface unreachable (502 Bad Gateway in Home Assistant) after updating when its port had been changed in the Technitium settings. The add-on now finds the port Technitium listens on and moves it back to 5380.
+- The web interface is also set to listen on all addresses inside the add-on. If it still cannot be reached, for example because it was bound to an address of the host, its settings are reset once (a backup is kept in the config folder).
+
 ## 15.6.2.1
 
 ### Changed

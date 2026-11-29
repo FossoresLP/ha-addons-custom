@@ -108,13 +108,51 @@ login() {
     jq -r '.token' <<< "${response}"
 }
 
+# Prints the TCP ports listening in this container. The add-on has its own
+# network namespace, so these belong to Technitium (or nginx).
+listening_ports() {
+    local file sl local_address rest
+    for file in /proc/net/tcp /proc/net/tcp6; do
+        [[ -r "${file}" ]] || continue
+        while read -r sl local_address _ state rest; do
+            if [[ "${state}" == "0A" ]]; then
+                printf '%d\n' "0x${local_address##*:}"
+            fi
+        done < <(tail -n +2 "${file}")
+    done | sort -un
+}
+
+# is_web_service <port>: true if the Technitium API answers on this port
+is_web_service() {
+    curl -s --max-time 2 "http://127.0.0.1:$1/api/user/session/get" \
+        | jq -e 'has("status")' > /dev/null 2>&1
+}
+
+# Moves webservice.config aside so Technitium recreates it with the defaults
+# (HTTP on port 5380, all addresses). Done at most once per add-on start.
+reset_web_service_config() {
+    local marker=/run/technitium/web_service_reset backup
+    if [[ -f "${marker}" || ! -f "${CONFIG_DIR}/webservice.config" ]]; then
+        return 1
+    fi
+    touch "${marker}"
+    backup="${CONFIG_DIR}/webservice.config.$(date +%Y%m%d%H%M%S).bak"
+    mv "${CONFIG_DIR}/webservice.config" "${backup}"
+    bashio::log.warning "Web service not reachable inside the add-on, resetting its settings."
+    bashio::log.warning "The previous settings were saved to ${backup#/data/}."
+    kill -TERM "${SERVER_PID}"
+}
+
 apply_settings() {
     local port="" token="" candidate i response
 
-    # Wait for the web service to come up on any of the ports it may use
+    # Wait for the web service to come up. Try the expected ports first, then
+    # any other port Technitium listens on (it may have been changed in the
+    # web UI while the add-on still used host networking).
     for ((i = 0; i < 90; i++)); do
-        for candidate in "${CURRENT_WEB_PORT}" "${WEB_PORT}"; do
-            if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${candidate}/"; then
+        for candidate in "${CURRENT_WEB_PORT}" "${WEB_PORT}" $(listening_ports); do
+            [[ "${candidate}" == "${DNS_PORT}" || "${candidate}" == 8099 ]] && continue
+            if is_web_service "${candidate}"; then
                 port="${candidate}"
                 break 2
             fi
@@ -122,8 +160,13 @@ apply_settings() {
         sleep 2
     done
     if [[ -z "${port}" ]]; then
-        bashio::log.error "Web service did not come up, add-on options were not applied"
+        if ! reset_web_service_config; then
+            bashio::log.error "Web service did not come up, add-on options were not applied"
+        fi
         return 1
+    fi
+    if [[ "${port}" != "${WEB_PORT}" ]]; then
+        bashio::log.info "Web service found on port ${port}, moving it to ${WEB_PORT}"
     fi
 
     # Authenticate with the static session. It is not loaded on the very first
@@ -152,6 +195,7 @@ apply_settings() {
 
     local settings=(
         --data-urlencode "dnsServerLocalEndPoints=0.0.0.0:${DNS_PORT},[::]:${DNS_PORT}"
+        --data-urlencode "webServiceLocalAddresses=0.0.0.0,[::]"
         --data-urlencode "webServiceHttpPort=${WEB_PORT}"
         --data-urlencode "enableBlocking=${ENABLE_BLOCKING}"
         --data-urlencode "ipv6Mode=${IPV6_MODE}"
