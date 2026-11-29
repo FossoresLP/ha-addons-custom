@@ -19,6 +19,10 @@ This is a Home Assistant add-on version of the [Wyoming OpenAI project](https://
 - **Streaming Support**: Both streaming and non-streaming transcription/synthesis
 - **Flexible Configuration**: Support for custom API endpoints and model configurations
 
+## Do I need this add-on?
+
+Since Home Assistant 2026.3 the built-in OpenAI integration provides speech-to-text and text-to-speech, but only against the official OpenAI API. Use this add-on if you want to use a local or third-party OpenAI-compatible server (Speaches, LocalAI, Kokoro-FastAPI, Groq, ...) or need options the integration does not expose.
+
 ## Configuration
 
 ### Basic Configuration
@@ -30,6 +34,8 @@ languages:
   - en
 ```
 
+`languages` must list every language your voice assistants use.
+
 ### STT Configuration
 
 ```yaml
@@ -37,12 +43,15 @@ stt:
   enabled: true
   openai_key: "your-api-key-here"
   openai_url: "https://api.openai.com/v1"
+  backend: OPENAI          # optional, auto-detected if omitted
   models:
-    - whisper-1
+    - gpt-transcribe
   streaming_models: []
-  backend: OPENAI
-  temperature: null
-  prompt: ""
+  realtime_models: []      # e.g. gpt-live-transcribe
+  temperature: 0.0         # optional
+  prompt: ""               # optional
+  extra_body: '{"keywords": ["Wyoming"]}'   # optional JSON
+  realtime_extra_body: ""  # optional JSON
 ```
 
 ### TTS Configuration
@@ -52,22 +61,25 @@ tts:
   enabled: true
   openai_key: "your-api-key-here"
   openai_url: "https://api.openai.com/v1"
+  backend: OPENAI          # optional, auto-detected if omitted
   models:
-    - tts-1
+    - gpt-4o-mini-tts
   voices:
     - alloy
-    - echo
-    - fable
-    - onyx
-    - nova
-    - shimmer
-  backend: OPENAI
-  speed: null
-  instructions: ""
+    - coral
+  voice_labels: '{"alloy": "Alloy"}'  # optional JSON
   streaming_models: []
-  streaming_min_words: null
-  streaming_max_chars: null
+  realtime_models: []      # e.g. gpt-realtime-2.1-mini
+  speed: 1.0               # optional
+  instructions: ""         # optional
+  extra_body: ""           # optional JSON
+  realtime_extra_body: ""  # optional JSON
+  streaming_min_words: 5   # optional
+  streaming_max_chars: 200 # optional
+  concurrent_requests: 3   # optional
 ```
+
+OpenAI is retiring `whisper-1`, `gpt-4o(-mini)-transcribe` (February 2027) and `tts-1`/`tts-1-hd` (January 2027). See the [upstream documentation](https://github.com/roryeckel/wyoming-openai#readme) for details on every option and the recommended replacement models.
 
 ## Usage
 
