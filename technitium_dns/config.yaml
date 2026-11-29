@@ -8,7 +8,7 @@ arch:
   - aarch64
   - amd64
 homeassistant: 2023.9.0
-image: ghcr.io/fossoreslp/ha-addons-custom/{arch}-addon-technitium-dns
+image: ghcr.io/fossoreslp/ha-addons-custom/addon-technitium-dns
 hassio_api: false
 host_network: true
 init: false

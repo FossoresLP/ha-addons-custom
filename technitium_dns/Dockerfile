@@ -1,5 +1,5 @@
-ARG BUILD_FROM
-FROM $BUILD_FROM
+ARG BUILD_FROM=ghcr.io/home-assistant/base:3.24
+FROM ${BUILD_FROM}
 
 # Set shell
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -24,3 +24,9 @@ RUN curl -fsSL -o DnsServerPortable.tar.gz \
     && rm DnsServerPortable.tar.gz
 
 COPY rootfs /
+
+LABEL \
+    org.opencontainers.image.title="Home Assistant Add-on: Technitium DNS Server" \
+    org.opencontainers.image.description="An open source authoritative as well as recursive DNS server" \
+    org.opencontainers.image.source="https://github.com/FossoresLP/ha-addons-custom" \
+    org.opencontainers.image.licenses="GPL-3.0"
