@@ -1,5 +1,18 @@
 # Changelog
 
+## 15.6.2.1
+
+### Changed
+- The add-on no longer uses host networking. DNS (53) and the web interface (5380) are mapped to the host; ports for DNS-over-TLS/QUIC/HTTPS and the HTTPS web interface are available and disabled by default. Change host ports in the add-on's network settings.
+- A new API token is generated on every start instead of being kept in `/data`
+
+### Added
+- The web interface is available in Home Assistant through ingress, logged in automatically
+
+### Removed
+- `web_port` and `dns_port`, replaced by the add-on's network settings. If you had changed them, set the same ports in the network settings.
+- Support for Technitium's DHCP server, which needs host networking
+
 ## 15.6.2
 
 ### Changed

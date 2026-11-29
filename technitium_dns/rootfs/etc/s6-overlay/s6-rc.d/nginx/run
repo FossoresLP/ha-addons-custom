@@ -1,0 +1,8 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant Technitium DNS Server add-on
+# Runs nginx, which serves the Technitium web UI through ingress
+# ==============================================================================
+bashio::log.info "Starting ingress proxy..."
+exec nginx

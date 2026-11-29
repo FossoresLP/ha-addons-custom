@@ -18,7 +18,6 @@ Technitium DNS Server is an open source recursive DNS server that can be used fo
 - **DNS-over-TLS**: Encrypted DNS queries
 - **Split-Horizon DNS**: Different responses based on client network
 - **Conditional Forwarding**: Forward specific domains to specific servers
-- **DHCP Server**: Built-in DHCP server (optional)
 
 ## Configuration
 
@@ -27,14 +26,13 @@ See the add-on documentation (`DOCS.md`) for all options. The options are applie
 ## Usage
 
 1. Start the add-on
-2. Access the web interface at `http://homeassistant.local:5380` (or your Home Assistant IP with port 5380)
-3. Log in as `admin` with the password you configured
-4. Configure your DNS settings through the web interface
-5. Point your devices to use your Home Assistant IP as the DNS server
+2. Open the web interface from the Home Assistant sidebar (you are logged in automatically)
+3. Configure your DNS settings through the web interface
+4. Point your devices to use your Home Assistant IP as the DNS server
 
 ## Network Configuration
 
-This add-on requires host networking mode to properly handle DNS requests on port 53. Make sure no other DNS services are running on your host system.
+The add-on runs in its own container network. The DNS port (53) and the web interface port (5380) are mapped to the host and can be changed in the add-on's network settings. Ports for DNS-over-TLS, DNS-over-QUIC and DNS-over-HTTPS are available but disabled by default. The DHCP server is not supported.
 
 ## Support
 
