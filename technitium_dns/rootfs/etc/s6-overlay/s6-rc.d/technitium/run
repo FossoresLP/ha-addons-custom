@@ -1,64 +1,174 @@
 #!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
 # ==============================================================================
 # Home Assistant Technitium DNS Server add-on
-# Runs the Technitium DNS Server
+# Runs the Technitium DNS Server and applies the add-on options.
+#
+# Technitium only reads its DNS_SERVER_* environment variables when it creates
+# its config files on the very first start. To make option changes take effect
+# later as well, a background job applies them through the HTTP API on every
+# start, authenticating with a static API session that is passed in through
+# DNS_SERVER_AUTH_STATIC_SESSIONS.
 # ==============================================================================
 
-bashio::log.info "Starting Technitium DNS Server..."
+CONFIG_DIR=/data/config
+TOKEN_FILE=/data/.addon_api_token
+WEB_PORT_FILE=/data/.addon_web_port
 
-# Get configuration
 WEB_PORT=$(bashio::config 'web_port')
 DNS_PORT=$(bashio::config 'dns_port')
-ADMIN_USER=$(bashio::config 'admin_user')
-ADMIN_PASSWORD=$(bashio::config 'admin_password')
+ADMIN_PASSWORD=""
+if bashio::config.has_value 'admin_password'; then
+    ADMIN_PASSWORD=$(bashio::config 'admin_password')
+fi
 ENABLE_BLOCKING=$(bashio::config 'enable_blocking')
 ENABLE_LOGGING=$(bashio::config 'enable_logging')
-LOG_LEVEL=$(bashio::config 'log_level')
-PREFER_IPV6=$(bashio::config 'prefer_ipv6')
-FORWARDERS=$(bashio::config 'forwarders')
+IPV6_MODE=$(bashio::config 'ipv6_mode')
+FORWARDERS=""
+if bashio::config.has_value 'forwarders'; then
+    FORWARDERS=$(bashio::config 'forwarders')
+fi
 FORWARDER_PROTOCOL=$(bashio::config 'forwarder_protocol')
 
-# Create config directory if it doesn't exist
-mkdir -p /data/config
-mkdir -p /data/logs
+mkdir -p "${CONFIG_DIR}"
 
-# Set working directory
-cd /opt/technitium
+# Static API session token, generated once and kept in /data
+if [[ ! -s "${TOKEN_FILE}" ]]; then
+    (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "${TOKEN_FILE}")
+fi
+API_TOKEN=$(<"${TOKEN_FILE}")
 
-# Set environment variables for Technitium DNS configuration
-export ASPNETCORE_URLS="http://+:${WEB_PORT}"
+# Port the web service currently listens on: the one applied on the last
+# start, or the add-on option on the first start
+CURRENT_WEB_PORT="${WEB_PORT}"
+if [[ -s "${WEB_PORT_FILE}" ]]; then
+    CURRENT_WEB_PORT=$(<"${WEB_PORT_FILE}")
+fi
 
-# Configure Technitium DNS using environment variables
-# These are only used when no config exists (first run)
-bashio::log.info "Configuring Technitium DNS via environment variables..."
+if [[ "${ENABLE_LOGGING}" == "true" ]]; then
+    LOGGING_TYPE="FileAndConsole"
+else
+    LOGGING_TYPE="None"
+fi
 
+# ------------------------------------------------------------------------------
+# First-start defaults (ignored by Technitium once its config files exist)
+# ------------------------------------------------------------------------------
 export DNS_SERVER_DOMAIN="technitium-dns.local"
-export DNS_SERVER_WEB_SERVICE_LOCAL_ADDRESSES="0.0.0.0"
+export DNS_SERVER_WEB_SERVICE_LOCAL_ADDRESSES="0.0.0.0,[::]"
 export DNS_SERVER_WEB_SERVICE_HTTP_PORT="${WEB_PORT}"
 export DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS="false"
 export DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT="false"
 export DNS_SERVER_RECURSION="AllowOnlyForPrivateNetworks"
-export DNS_SERVER_ENABLE_BLOCKING="${ENABLE_BLOCKING,,}"
+export DNS_SERVER_ENABLE_BLOCKING="${ENABLE_BLOCKING}"
 export DNS_SERVER_ALLOW_TXT_BLOCKING_REPORT="true"
 export DNS_SERVER_LOG_USING_LOCAL_TIME="false"
-export DNS_SERVER_PREFER_IPV6="${PREFER_IPV6,,}"
-
-# Set forwarders if provided (optional - if empty, Technitium will work as full recursive resolver)
+export DNS_SERVER_IPV6_MODE="${IPV6_MODE}"
 if [[ -n "${FORWARDERS}" ]]; then
-    bashio::log.info "Configuring DNS forwarders: ${FORWARDERS}"
     export DNS_SERVER_FORWARDERS="${FORWARDERS}"
     export DNS_SERVER_FORWARDER_PROTOCOL="${FORWARDER_PROTOCOL}"
-else
-    bashio::log.info "No forwarders configured - operating as full recursive resolver"
 fi
-
-# Set admin credentials if provided
 if [[ -n "${ADMIN_PASSWORD}" ]]; then
-    bashio::log.info "Setting admin credentials..."
     export DNS_SERVER_ADMIN_PASSWORD="${ADMIN_PASSWORD}"
 fi
 
-bashio::log.info "Starting Technitium DNS Server on port ${DNS_PORT} with web interface on port ${WEB_PORT}..."
+# Read on every start (once auth.config exists)
+export DNS_SERVER_AUTH_STATIC_SESSIONS="admin:${API_TOKEN}"
 
-# Start Technitium DNS Server
-exec dotnet /opt/technitium/DnsServerApp.dll /data/config
+# ------------------------------------------------------------------------------
+# API helpers
+# ------------------------------------------------------------------------------
+# api <port> <token> <endpoint> [curl args...]
+# Prints the JSON response and fails unless its status is "ok".
+api() {
+    local port="$1" token="$2" endpoint="$3" response
+    shift 3
+    local auth=()
+    if [[ -n "${token}" ]]; then
+        auth=(-H "Authorization: Bearer ${token}")
+    fi
+    response=$(curl -sS --max-time 15 "${auth[@]}" \
+        "http://127.0.0.1:${port}/api/${endpoint}" "$@") || return 1
+    printf '%s' "${response}"
+    [[ "$(jq -r '.status // empty' <<< "${response}")" == "ok" ]]
+}
+
+# login <port> <password>: prints a session token for the admin user
+login() {
+    local response
+    response=$(api "$1" "" user/login \
+        --data-urlencode "user=admin" --data-urlencode "pass=$2") || return 1
+    jq -r '.token' <<< "${response}"
+}
+
+apply_settings() {
+    local port="" token="" candidate i response
+
+    # Wait for the web service to come up on any of the ports it may use
+    for ((i = 0; i < 90; i++)); do
+        for candidate in "${CURRENT_WEB_PORT}" "${WEB_PORT}" 5380; do
+            if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${candidate}/"; then
+                port="${candidate}"
+                break 2
+            fi
+        done
+        sleep 2
+    done
+    if [[ -z "${port}" ]]; then
+        bashio::log.error "Web service did not come up, add-on options were not applied"
+        return 1
+    fi
+
+    # Authenticate with the static session. It is not loaded on the very first
+    # start (auth.config does not exist yet), so fall back to a login then.
+    if api "${port}" "${API_TOKEN}" user/session/get > /dev/null; then
+        token="${API_TOKEN}"
+    elif [[ -n "${ADMIN_PASSWORD}" ]] && token=$(login "${port}" "${ADMIN_PASSWORD}"); then
+        :
+    elif token=$(login "${port}" admin); then
+        :
+    else
+        bashio::log.error "Could not authenticate as admin, add-on options were not applied."
+        bashio::log.error "Restart the add-on once more, or check that the 'admin' user exists."
+        return 1
+    fi
+
+    # Admin password: only reset it if the configured one no longer works
+    if [[ -n "${ADMIN_PASSWORD}" ]] && ! login "${port}" "${ADMIN_PASSWORD}" > /dev/null; then
+        if api "${port}" "${token}" admin/users/set \
+            --data-urlencode "user=admin" --data-urlencode "newPass=${ADMIN_PASSWORD}" > /dev/null; then
+            bashio::log.info "Admin password updated from add-on configuration"
+        else
+            bashio::log.warning "Could not update the admin password"
+        fi
+    fi
+
+    local settings=(
+        --data-urlencode "dnsServerLocalEndPoints=0.0.0.0:${DNS_PORT},[::]:${DNS_PORT}"
+        --data-urlencode "webServiceHttpPort=${WEB_PORT}"
+        --data-urlencode "enableBlocking=${ENABLE_BLOCKING}"
+        --data-urlencode "ipv6Mode=${IPV6_MODE}"
+        --data-urlencode "loggingType=${LOGGING_TYPE}"
+    )
+    if [[ -n "${FORWARDERS}" ]]; then
+        settings+=(
+            --data-urlencode "forwarders=${FORWARDERS}"
+            --data-urlencode "forwarderProtocol=${FORWARDER_PROTOCOL}"
+        )
+    fi
+
+    if response=$(api "${port}" "${token}" settings/set "${settings[@]}"); then
+        echo "${WEB_PORT}" > "${WEB_PORT_FILE}"
+        bashio::log.info "Applied add-on options: DNS port ${DNS_PORT}, web port ${WEB_PORT}"
+    else
+        bashio::log.error "Failed to apply add-on options: $(jq -r '.errorMessage // .' <<< "${response}" 2> /dev/null)"
+        return 1
+    fi
+}
+
+apply_settings &
+
+bashio::log.info "Starting Technitium DNS Server..."
+cd /opt/technitium || bashio::exit.nok "Technitium DNS Server is not installed"
+# --portable-app keeps the logs inside the config folder in /data
+exec dotnet /opt/technitium/DnsServerApp.dll "${CONFIG_DIR}" --portable-app

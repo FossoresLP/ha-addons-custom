@@ -1,5 +1,5 @@
 ---
-version: 14.3.0
+version: 15.6.2
 slug: technitium_dns
 name: Technitium DNS Server
 description: An open source authoritative as well as recursive DNS server
@@ -15,14 +15,11 @@ init: false
 options:
   web_port: 5380
   dns_port: 53
-  admin_user: "admin"
   admin_password: ""
   enable_blocking: true
   enable_logging: true
-  log_level: "Info"
-  prefer_ipv6: false
-  forwarders: ""
-  forwarder_protocol: "Udp"
+  ipv6_mode: Disabled
+  forwarder_protocol: Udp
 ports:
   53/tcp: 53
   53/udp: 53
@@ -34,12 +31,10 @@ ports_description:
 schema:
   web_port: port
   dns_port: port
-  admin_user: str
-  admin_password: password
+  admin_password: password?
   enable_blocking: bool
   enable_logging: bool
-  log_level: list(Trace|Debug|Info|Warning|Error|Critical)
-  prefer_ipv6: bool
-  forwarders: str
-  forwarder_protocol: list(Udp|Tcp|Tls|Https|HttpsJson)
+  ipv6_mode: list(Disabled|Enabled|Preferred)
+  forwarders: str?
+  forwarder_protocol: list(Udp|Tcp|Tls|Https|Quic)
 startup: services

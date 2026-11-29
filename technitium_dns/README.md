@@ -22,49 +22,13 @@ Technitium DNS Server is an open source recursive DNS server that can be used fo
 
 ## Configuration
 
-### Option: `web_port`
-
-The port for the web administration interface.
-
-### Option: `dns_port`
-
-The port for DNS server (both TCP and UDP).
-
-### Option: `admin_user`
-
-Username for the web administration interface.
-
-### Option: `admin_password`
-
-Password for the web administration interface. **Required on first setup**.
-
-### Option: `enable_blocking`
-
-Enable DNS blocking functionality.
-
-### Option: `enable_logging`
-
-Enable DNS query logging.
-
-### Option: `log_level`
-
-Set the logging level. Available options:
-- `Trace`
-- `Debug`
-- `Info` (default)
-- `Warning`
-- `Error`
-- `Critical`
-
-### Option: `prefer_ipv6`
-
-Prefer IPv6 over IPv4 when both are available.
+See the add-on documentation (`DOCS.md`) for all options. The options are applied on every start of the add-on, not only on the first one.
 
 ## Usage
 
 1. Start the add-on
 2. Access the web interface at `http://homeassistant.local:5380` (or your Home Assistant IP with port 5380)
-3. Log in with the admin credentials you configured
+3. Log in as `admin` with the password you configured
 4. Configure your DNS settings through the web interface
 5. Point your devices to use your Home Assistant IP as the DNS server
 
